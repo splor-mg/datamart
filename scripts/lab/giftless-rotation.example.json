@@ -4,7 +4,7 @@
   "org": "ORG",
   "secret_name": "LFS_PASSWORD",
   "secret_level": "org",
-  "repositories": ["repo-de-dados"],
+  "repositories": ["dados-siafi-*"],
   "giftless_scope": "obj:ORG/*/*:read,write,verify",
   "subject": "github-actions-ORG",
   "hours": 2160

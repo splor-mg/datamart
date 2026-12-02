@@ -11,6 +11,7 @@ scripts/lab/giftless-rotation.example.json.
 
 import argparse
 import base64
+import fnmatch
 import json
 import os
 import stat
@@ -165,6 +166,43 @@ def installation_token(config):
     return body['token']
 
 
+def resolve_repositories(config, github_token):
+    """Expande padrões como `dados-siafi-*` nos repositórios do App.
+
+    Considera os repositórios a que a instalação do App tem acesso; um
+    repositório novo entra na próxima execução, desde que o App o alcance.
+    """
+    github = {
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+    }
+    available, page = [], 1
+    while True:
+        status, body = request(
+            'GET',
+            f'{GITHUB_API}/installation/repositories?per_page=100&page={page}',
+            github_token,
+            headers=github,
+        )
+        if status != HTTP_OK:
+            fail(f'falha ao listar repositórios do App (HTTP {status})')
+        names = [repo['name'] for repo in body.get('repositories', [])]
+        available += names
+        if len(names) < 100:  # noqa: PLR2004 - tamanho da página
+            break
+        page += 1
+    resolved = []
+    for pattern in config['repositories']:
+        matches = sorted(fnmatch.filter(available, pattern))
+        if not matches:
+            fail(
+                f'nenhum repositório acessível ao App corresponde a '
+                f'"{pattern}"; confira o nome e a instalação do App'
+            )
+        resolved += [name for name in matches if name not in resolved]
+    return resolved
+
+
 def publish_secret(config, value, github_token):
     env = dict(os.environ, GH_TOKEN=github_token)
     name, org = config['secret_name'], config['org']
@@ -293,6 +331,11 @@ def main():
 
     github_token = installation_token(config)
     log(f'GitHub App autenticado na organização {config["org"]}')
+    config['repositories'] = resolve_repositories(config, github_token)
+    log(
+        f'{len(config["repositories"])} repositório(s): '
+        f'{", ".join(config["repositories"])}'
+    )
     if args.check:
         if TOKEN_FILE.exists():
             current = expiry(TOKEN_FILE.read_text().strip())
@@ -312,7 +355,8 @@ def main():
     expires = expiry(token)
     log(
         f'secret {config["secret_name"]} atualizado '
-        f'({config["secret_level"]}: {", ".join(config["repositories"])}); '
+        f'({config["secret_level"]}, '
+        f'{len(config["repositories"])} repositórios); '
         f'novo token vence em {expires:%Y-%m-%d}'
     )
     if expires - datetime.now(timezone.utc) < timedelta(days=45):

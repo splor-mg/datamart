@@ -288,8 +288,16 @@ journalctl -u lab-giftless-rotate    # histórico das execuções
 
 Campos de `giftless-rotation.json`: `github_app_id` (App ID do GitHub App),
 `github_app_private_key`, `org`, `secret_name`, `secret_level` (`org` ou
-`repo`), `repositories` (lista completa: no nível `org`, substitui os
-repositórios com acesso ao secret), `giftless_scope`, `subject` e `hours`.
+`repo`), `repositories`, `giftless_scope`, `subject` e `hours`.
+
+`repositories` aceita nomes e padrões, por exemplo
+`["dados-siafi-*", "outro-repo"]`. Os padrões são expandidos a cada
+execução entre os repositórios acessíveis ao GitHub App; um repositório
+novo, como `dados-siafi-2027`, recebe o secret na renovação seguinte, ou
+imediatamente ao executar `lab-giftless-rotate` manualmente. Ele precisa
+estar incluído na instalação do App. No nível `org`, a lista resolvida
+substitui os repositórios com acesso ao secret. O primeiro repositório
+resolvido é usado para validar o token no Giftless.
 
 Como alerta independente da automação, o workflow pode ler a validade
 gravada no próprio token, sem precisar de nenhuma chave:
