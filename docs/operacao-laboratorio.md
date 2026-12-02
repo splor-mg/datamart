@@ -226,9 +226,91 @@ GitHub, é configurado separadamente e exige suas próprias permissões.
 Configuração, armazenamento e emissão de tokens são administrados na VM;
 não existe endpoint administrativo completo ou renovação HTTP automática.
 
+### Token do GitHub Actions com renovação automática
+
+Repositórios de dados que rodam o `dpetl` no GitHub Actions usam um JWT de
+serviço, não pessoal, guardado no secret `LFS_PASSWORD` da organização
+(`LFS_USERNAME=_jwt` fica no próprio workflow). O auxiliar
+`lab-giftless-rotate` ([fonte](../scripts/lab/giftless-rotate.py)) roda
+mensalmente na VM por um timer systemd e:
+
+1. emite um JWT com o escopo e a validade configurados (padrão 90 dias);
+2. confere no Giftless que o token é aceito para escrita;
+3. autentica como o GitHub App do `dpetl` e grava o secret com `gh`;
+4. guarda uma cópia em `~/.config/datamart/giftless-actions.jwt`, modo 600.
+
+Com renovação mensal e validade de 90 dias, uma falha deixa cerca de dois
+meses de folga. O secret só é alterado depois de o novo token ser validado.
+Não há revogação individual de JWT: um vazamento exige trocar
+`GIFTLESS_JWT_SECRET`, invalidando todos os tokens. Por isso o escopo deve
+ser limitado à organização, por exemplo `obj:ORG/*/*:read,write,verify`.
+
+O GitHub App precisa da permissão **Organization permissions → Secrets:
+write** (secret da organização) ou **Repository permissions → Secrets:
+write** (secret por repositório). Depois de alterar permissões, um owner
+deve aprovar a solicitação na instalação do App na organização.
+
+Instalação, uma vez, na sessão SSH de `datamart-admin`:
+
+```sh
+# 1. CLI gh (repositório apt oficial do GitHub)
+sudo mkdir -p -m 755 /etc/apt/keyrings
+curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+  | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null
+sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+  | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+sudo apt update && sudo apt install -y gh
+
+# 2. auxiliar e timer (arquivos copiados do repositório para ~/lab)
+sudo install -m 755 ~/lab/giftless-rotate.py /usr/local/bin/lab-giftless-rotate
+sudo install -m 644 ~/lab/lab-giftless-rotate.service ~/lab/lab-giftless-rotate.timer \
+  /etc/systemd/system/
+
+# 3. chave privada do App (.pem gerado em Settings → Developer settings do App)
+install -m 600 ~/lab/github-app.pem ~/.config/datamart/github-app.pem
+rm ~/lab/github-app.pem
+
+# 4. configuração, a partir de scripts/lab/giftless-rotation.example.json
+install -m 600 ~/lab/giftless-rotation.json ~/.config/datamart/giftless-rotation.json
+```
+
+Validação e ativação:
+
+```sh
+lab-giftless-rotate --check          # App, permissão e instalação; nada muda
+lab-giftless-rotate                  # primeira renovação manual
+sudo systemctl daemon-reload
+sudo systemctl enable --now lab-giftless-rotate.timer
+systemctl list-timers lab-giftless-rotate.timer
+journalctl -u lab-giftless-rotate    # histórico das execuções
+```
+
+Campos de `giftless-rotation.json`: `github_app_id` (App ID do GitHub App),
+`github_app_private_key`, `org`, `secret_name`, `secret_level` (`org` ou
+`repo`), `repositories` (lista completa: no nível `org`, substitui os
+repositórios com acesso ao secret), `giftless_scope`, `subject` e `hours`.
+
+Como alerta independente da automação, o workflow pode ler a validade
+gravada no próprio token, sem precisar de nenhuma chave:
+
+```yaml
+      - name: Conferir validade do token Giftless
+        env:
+          LFS_PASSWORD: ${{ secrets.LFS_PASSWORD }}
+        run: |
+          days=$(python3 -c 'import base64,json,os,time
+          p=os.environ["LFS_PASSWORD"].split(".")[1]; p+="="*(-len(p)%4)
+          print(int((json.loads(base64.urlsafe_b64decode(p))["exp"]-time.time())//86400))')
+          echo "Token Giftless vence em ${days} dias"
+          if [ "$days" -lt 7 ]; then echo "::error::Token Giftless vence em ${days} dias; confira lab-giftless-rotate na VM"; exit 1; fi
+          if [ "$days" -lt 30 ]; then echo "::warning::Token Giftless vence em ${days} dias; a renovação automática pode ter falhado"; fi
+```
+
 ## Alterar configurações e implantar de forma persistente
 
-Os auxiliares estão instalados em `/usr/local/bin`; seus fontes estão em
+Os auxiliares estão instalados em `/usr/local/bin` (exceto `lab-giftless-rotate`,
+instalado à parte, veja acima); seus fontes estão em
 [scripts/lab](../scripts/lab). A CLI oficial `0.1.4` foi validada contra
 Easypanel `2.33.2`, com 367 operações, usando backend de credenciais em
 arquivo. O administrador não precisa de usuário/senha da interface do painel.

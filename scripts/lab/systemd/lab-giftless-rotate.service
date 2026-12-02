@@ -1,0 +1,10 @@
+[Unit]
+Description=Renova o JWT Giftless do GitHub Actions e atualiza o secret
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=datamart-admin
+Environment=HOME=/home/datamart-admin
+ExecStart=/usr/local/bin/lab-giftless-rotate

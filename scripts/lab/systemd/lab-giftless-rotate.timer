@@ -1,0 +1,10 @@
+[Unit]
+Description=Renovação mensal do JWT Giftless do GitHub Actions
+
+[Timer]
+OnCalendar=*-*-01 09:00:00 America/Sao_Paulo
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

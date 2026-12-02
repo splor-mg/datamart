@@ -1,0 +1,11 @@
+{
+  "github_app_id": 123456,
+  "github_app_private_key": "~/.config/datamart/github-app.pem",
+  "org": "ORG",
+  "secret_name": "LFS_PASSWORD",
+  "secret_level": "org",
+  "repositories": ["repo-de-dados"],
+  "giftless_scope": "obj:ORG/*/*:read,write,verify",
+  "subject": "github-actions-ORG",
+  "hours": 2160
+}
